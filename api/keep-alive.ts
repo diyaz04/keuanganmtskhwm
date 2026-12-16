@@ -20,17 +20,27 @@ export async function GET(request: Request) {
     )
   }
 
-  const headers = { apikey: key, Authorization: `Bearer ${key}` }
+  const headers = { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }
 
   try {
-    // Query ringan ke tabel supaya benar-benar ada aktivitas di database.
-    const res = await fetch(`${url}/rest/v1/admin_profiles?select=id&limit=1`, { headers })
-    const ok = res.ok
+    // WRITE ke database lewat fungsi keep_alive_ping() (migration 0013),
+    // karena SELECT anon saja ternyata tidak mencegah pause.
+    let mode = 'rpc'
+    let res = await fetch(`${url}/rest/v1/rpc/keep_alive_ping`, { method: 'POST', headers, body: '{}' })
+    let body = await res.text()
 
-    console.log(`[keep-alive] Supabase status ${res.status}`)
+    // Cadangan kalau migration 0013 belum dijalankan: query baca biasa.
+    if (res.status === 404) {
+      mode = 'select-fallback'
+      res = await fetch(`${url}/rest/v1/admin_profiles?select=id&limit=1`, { headers })
+      body = await res.text()
+    }
+
+    const ok = res.ok
+    console.log(`[keep-alive] mode=${mode} Supabase status ${res.status} ${body.slice(0, 200)}`)
 
     return Response.json(
-      { ok, status: res.status, timestamp: new Date().toISOString() },
+      { ok, mode, status: res.status, timestamp: new Date().toISOString() },
       { status: ok ? 200 : 502 },
     )
   } catch (err) {
